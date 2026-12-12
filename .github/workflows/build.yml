@@ -385,27 +385,12 @@ jobs:
     name: Android emulator (${{ matrix.tier }})
     needs: [pack-android, validate]
     runs-on: ubuntu-latest
-    # Gated once, at job level: a matrix leg needing secrets is skipped wholesale on a forked
-    # pull request rather than running with empty credentials, and shows as skipped in the checks
-    # list instead of as a pass that silently did nothing.
-    if: ${{ inputs.verify && (!matrix.live || inputs.run-live-tiers) }}
+    if: inputs.verify
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Always runs, including on forked pull requests, and needs no credentials.
-          - tier: offline
-            live: false
-            trimming: none
-          # Trimming is the one configuration where a binding can pass every desktop check and still
-          # fail at runtime, because the linker strips types only Java reflection reaches.
-          - tier: offline-trimmed
-            live: false
-            trimming: full
-          # Needs secrets, so it is gated by run-live-tiers.
-          - tier: live-cloud
-            live: true
-            trimming: none
+        # Forks exercise both offline tiers. Only internal PRs can run the credentialed tier.
+        tier: ${{ fromJSON(inputs.run-live-tiers && '["offline","offline-trimmed","live-cloud"]' || '["offline","offline-trimmed"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -465,11 +450,11 @@ jobs:
       - name: Run device tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          RED5_TRIMMING: ${{ matrix.trimming }}
+          RED5_TRIMMING: ${{ matrix.tier == 'offline-trimmed' && 'full' || 'none' }}
           # Empty for the offline tiers, which makes the runner script skip the licence and live
           # checks and the app report SKIP.
-          RED5_LICENSE_KEY: ${{ matrix.live && secrets.RED5_CLOUD_LICENSE_KEY || '' }}
-          RED5_ENDPOINT: ${{ matrix.live && secrets.RED5_CLOUD_ENDPOINT || '' }}
+          RED5_LICENSE_KEY: ${{ matrix.tier == 'live-cloud' && secrets.RED5_CLOUD_LICENSE_KEY || '' }}
+          RED5_ENDPOINT: ${{ matrix.tier == 'live-cloud' && secrets.RED5_CLOUD_ENDPOINT || '' }}
           RED5_DEPLOYMENT: cloud
         with:
           # libwebrtc carries an x86_64 slice, so an x86_64 emulator can load
@@ -497,23 +482,12 @@ jobs:
     name: iOS simulator (${{ matrix.tier }})
     needs: [pack-apple, validate]
     runs-on: macos-15
-    # Gated once, at job level: a matrix leg needing secrets is skipped wholesale on a forked
-    # pull request rather than running with empty credentials, and shows as skipped in the checks
-    # list instead of as a pass that silently did nothing.
-    if: ${{ inputs.verify && (!matrix.live || inputs.run-live-tiers) }}
+    if: inputs.verify
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - tier: offline
-            live: false
-            trimming: none
-          - tier: offline-trimmed
-            live: false
-            trimming: full
-          - tier: licence-cloud
-            live: true
-            trimming: none
+        # Forks exercise both offline tiers. Only internal PRs can run the credentialed tier.
+        tier: ${{ fromJSON(inputs.run-live-tiers && '["offline","offline-trimmed","licence-cloud"]' || '["offline","offline-trimmed"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -560,9 +534,9 @@ jobs:
 
       - name: Run device tests on simulator
         env:
-          RED5_TRIMMING: ${{ matrix.trimming }}
-          RED5_LICENSE_KEY: ${{ matrix.live && secrets.RED5_CLOUD_LICENSE_KEY || '' }}
-          RED5_ENDPOINT: ${{ matrix.live && secrets.RED5_CLOUD_ENDPOINT || '' }}
+          RED5_TRIMMING: ${{ matrix.tier == 'offline-trimmed' && 'full' || 'none' }}
+          RED5_LICENSE_KEY: ${{ matrix.tier == 'licence-cloud' && secrets.RED5_CLOUD_LICENSE_KEY || '' }}
+          RED5_ENDPOINT: ${{ matrix.tier == 'licence-cloud' && secrets.RED5_CLOUD_ENDPOINT || '' }}
           RED5_DEPLOYMENT: cloud
         run: ./.github/scripts/run-ios-device-tests.sh "${{ inputs.version }}" "${{ inputs.e2e-ios-target-framework }}"
 
